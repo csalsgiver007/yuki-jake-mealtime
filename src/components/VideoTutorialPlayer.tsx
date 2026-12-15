@@ -12,9 +12,8 @@ import {
   Minimize2,
   Download,
   PauseCircle,
-  ImagePlus,
 } from 'lucide-react';
-import { TUTORIAL_CHAPTERS, type PhotoMap } from '../data/tutorialData';
+import { TUTORIAL_CHAPTERS } from '../data/tutorialData';
 import {
   EMBEDDED_VIDEO_POSTER,
   EMBEDDED_VIDEO_SRC,
@@ -24,9 +23,7 @@ import {
 } from '../data/videoManifest';
 
 interface VideoTutorialPlayerProps {
-  photos: PhotoMap;
   jumpRequest: { chapterIndex: number; nonce: number } | null;
-  onOpenPhotos: () => void;
 }
 
 const SPEEDS = [0.75, 1, 1.25] as const;
@@ -50,10 +47,7 @@ function getActiveCaption(chapterIndex: number, chapterProgress: number): string
   return current;
 }
 
-export function VideoTutorialPlayer({
-  jumpRequest,
-  onOpenPhotos,
-}: VideoTutorialPlayerProps) {
+export function VideoTutorialPlayer({ jumpRequest }: VideoTutorialPlayerProps) {
   const [currentTime, setCurrentTime] = useState(0);
   const [totalDuration, setTotalDuration] = useState(EMBEDDED_VIDEO_TOTAL_DURATION);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -738,19 +732,9 @@ export function VideoTutorialPlayer({
         {/* RIGHT / CONTROL & CHAPTER DECK */}
         <aside className="lg:col-span-4 bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
-              <div>
-                <h2 className="font-display text-lg font-bold text-zinc-900">Tutorial Chapters</h2>
-                <p className="text-xs text-zinc-500">Tap any step to jump straight to it</p>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenPhotos}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-xs font-medium text-zinc-700 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ImagePlus className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
-                <span>Real Photos</span>
-              </button>
+            <div className="pb-3 border-b border-zinc-100">
+              <h2 className="font-display text-lg font-bold text-zinc-900">Tutorial Chapters</h2>
+              <p className="text-xs text-zinc-500">Tap any step to jump straight to it</p>
             </div>
 
             {/* 6-Chapter Storyboard List */}

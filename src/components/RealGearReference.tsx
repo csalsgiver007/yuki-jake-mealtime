@@ -1,17 +1,15 @@
-import { Play, ImagePlus } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { REAL_KITCHEN_GALLERY, type PhotoMap } from '../data/tutorialData';
 import { ResilientPhoto } from './ResilientPhoto';
 
 interface RealGearReferenceProps {
   photos: PhotoMap;
   onJumpToChapter: (chapterIndex: number) => void;
-  onOpenPhotos: () => void;
 }
 
 export function RealGearReference({
   photos,
   onJumpToChapter,
-  onOpenPhotos,
 }: RealGearReferenceProps) {
   return (
     <section
@@ -20,27 +18,16 @@ export function RealGearReference({
       className="no-print bg-white border border-zinc-200 rounded-2xl p-4 sm:p-8 shadow-xs scroll-mt-16 sm:scroll-mt-20 flex flex-col justify-between h-full"
     >
       <div>
-        <div className="flex items-start justify-between gap-3 pb-5 border-b border-zinc-100">
-          <div>
-            <p className="text-xs font-medium text-zinc-500">
-              Real-Life Kitchen Spotting Guide
-            </p>
-            <h2
-              id="real-gear-heading"
-              className="font-display text-2xl font-bold text-zinc-900 mt-1"
-            >
-              Real Dogs &amp; Scoops
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenPhotos}
-            className="min-h-[44px] px-3 py-1.5 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-xs font-semibold text-zinc-700 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        <div className="pb-5 border-b border-zinc-100">
+          <p className="text-xs font-medium text-zinc-500">
+            Real-Life Kitchen Spotting Guide
+          </p>
+          <h2
+            id="real-gear-heading"
+            className="font-display text-2xl font-bold text-zinc-900 mt-1"
           >
-            <ImagePlus className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
-            <span>Edit Photos</span>
-          </button>
+            Real Dogs &amp; Scoops
+          </h2>
         </div>
 
         <p className="mt-4 text-xs text-zinc-600 leading-relaxed">

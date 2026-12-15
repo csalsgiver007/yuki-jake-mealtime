@@ -1,46 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PlayCircle, ClipboardList, Camera } from 'lucide-react';
-import {
-  DEFAULT_PHOTO_MAP,
-  type PhotoMap,
-  type PhotoSlotId,
-} from './data/tutorialData';
-import {
-  loadCustomPhotos,
-  saveCustomPhoto,
-  deleteCustomPhoto,
-  clearAllCustomPhotos,
-} from './utils/photoStore';
+import { DEFAULT_PHOTO_MAP } from './data/tutorialData';
 import { VideoTutorialPlayer } from './components/VideoTutorialPlayer';
 import { CheatSheet } from './components/CheatSheet';
 import { RealGearReference } from './components/RealGearReference';
-import { PhotoCustomizerDrawer } from './components/PhotoCustomizerDrawer';
 
 type MobileTabId = 'tutorial' | 'cheat-sheet' | 'real-gear';
 
 export default function App() {
-  const [photos, setPhotos] = useState<PhotoMap>(DEFAULT_PHOTO_MAP);
-  const [customSlotIds, setCustomSlotIds] = useState<Set<PhotoSlotId>>(new Set());
-  const [isPhotoDrawerOpen, setIsPhotoDrawerOpen] = useState(false);
   const [activeMobileTab, setActiveMobileTab] = useState<MobileTabId>('tutorial');
   const [jumpRequest, setJumpRequest] = useState<{ chapterIndex: number; nonce: number } | null>(
     null
   );
-
-  // Hydrate any locally saved custom photo overrides from IndexedDB on mount
-  useEffect(() => {
-    let active = true;
-    loadCustomPhotos().then((saved) => {
-      if (!active) return;
-      const keys = Object.keys(saved) as PhotoSlotId[];
-      if (keys.length === 0) return;
-      setPhotos((prev) => ({ ...prev, ...saved }));
-      setCustomSlotIds(new Set(keys));
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Track active mobile bottom tab smoothly while scrolling
   useEffect(() => {
@@ -58,32 +29,6 @@ export default function App() {
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const handleUploadPhoto = useCallback(async (slotId: PhotoSlotId, dataUrl: string) => {
-    await saveCustomPhoto(slotId, dataUrl);
-    setPhotos((prev) => ({ ...prev, [slotId]: dataUrl }));
-    setCustomSlotIds((prev) => {
-      const next = new Set(prev);
-      next.add(slotId);
-      return next;
-    });
-  }, []);
-
-  const handleResetSlot = useCallback(async (slotId: PhotoSlotId) => {
-    await deleteCustomPhoto(slotId);
-    setPhotos((prev) => ({ ...prev, [slotId]: DEFAULT_PHOTO_MAP[slotId] }));
-    setCustomSlotIds((prev) => {
-      const next = new Set(prev);
-      next.delete(slotId);
-      return next;
-    });
-  }, []);
-
-  const handleResetAllPhotos = useCallback(async () => {
-    await clearAllCustomPhotos();
-    setPhotos(DEFAULT_PHOTO_MAP);
-    setCustomSlotIds(new Set());
   }, []);
 
   const scrollToSection = useCallback((id: MobileTabId) => {
@@ -173,25 +118,20 @@ export default function App() {
         </div>
 
         {/* Interactive Animated Video Tutorial */}
-        <VideoTutorialPlayer
-          photos={photos}
-          jumpRequest={jumpRequest}
-          onOpenPhotos={() => setIsPhotoDrawerOpen(true)}
-        />
+        <VideoTutorialPlayer jumpRequest={jumpRequest} />
 
         {/* Balanced 2-Column Companion Workspace: Printable Cheat Sheet + Real Photos Reference */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
           <div className="lg:col-span-7 flex">
             <div className="w-full">
-              <CheatSheet photos={photos} onJumpToChapter={handleJumpToChapter} />
+              <CheatSheet photos={DEFAULT_PHOTO_MAP} onJumpToChapter={handleJumpToChapter} />
             </div>
           </div>
           <div className="lg:col-span-5 flex">
             <div className="w-full">
               <RealGearReference
-                photos={photos}
+                photos={DEFAULT_PHOTO_MAP}
                 onJumpToChapter={handleJumpToChapter}
-                onOpenPhotos={() => setIsPhotoDrawerOpen(true)}
               />
             </div>
           </div>
@@ -200,19 +140,10 @@ export default function App() {
 
       {/* Quiet Footer with bottom clearance for the mobile tab bar */}
       <footer className="no-print border-t border-zinc-200/80 mt-8 sm:mt-12 pb-20 md:pb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex items-center justify-center sm:justify-between text-xs text-zinc-500">
           <p className="text-center sm:text-left">
             Yuki &amp; Jake’s Mealtime Guide · Twice daily, morning &amp; evening
           </p>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setIsPhotoDrawerOpen(true)}
-              className="min-h-[44px] px-2 hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              Manage Reference Photos
-            </button>
-          </div>
         </div>
       </footer>
 
@@ -256,17 +187,6 @@ export default function App() {
           </button>
         </div>
       </nav>
-
-      {/* On-Demand Photo Customizer (Bottom Sheet on Mobile, Side Drawer on Desktop) */}
-      <PhotoCustomizerDrawer
-        isOpen={isPhotoDrawerOpen}
-        photos={photos}
-        customSlotIds={customSlotIds}
-        onClose={() => setIsPhotoDrawerOpen(false)}
-        onUploadPhoto={handleUploadPhoto}
-        onResetSlot={handleResetSlot}
-        onResetAll={handleResetAllPhotos}
-      />
     </div>
   );
 }
