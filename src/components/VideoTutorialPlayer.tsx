@@ -62,9 +62,12 @@ export function VideoTutorialPlayer({
   const [showCaptions, setShowCaptions] = useState(true);
   const [playbackRate, setPlaybackRate] = useState<(typeof SPEEDS)[number]>(1);
   const [autoPauseSteps, setAutoPauseSteps] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isExpandedFullscreen, setIsExpandedFullscreen] = useState(false);
 
-  const playerShellRef = useRef<HTMLDivElement | null>(null);
+  const isFullscreen = isNativeFullscreen || isExpandedFullscreen;
+
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const autoPausedChapterRef = useRef<number | null>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -86,14 +89,40 @@ export function VideoTutorialPlayer({
     video.muted = isMuted;
   }, [playbackRate, isMuted]);
 
-  // Sync fullscreen state
+  // Sync native fullscreen state across standard & WebKit browsers
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const active = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+      setIsNativeFullscreen(active);
+      if (!active) {
+        setIsExpandedFullscreen(false);
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
+
+  // Lock body scroll & support Escape key when using viewport fullscreen fallback
+  useEffect(() => {
+    if (!isExpandedFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsExpandedFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isExpandedFullscreen]);
 
   const jumpToChapter = useCallback((idx: number, autoPlay = true) => {
     const video = videoRef.current;
@@ -177,21 +206,61 @@ export function VideoTutorialPlayer({
   };
 
   const handleToggleFullscreen = async () => {
-    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    const el = playerShellRef.current;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const stageEl = videoStageRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
+
+    if (isExpandedFullscreen) {
+      setIsExpandedFullscreen(false);
+      return;
+    }
+
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        setIsNativeFullscreen(false);
+      }
+      return;
+    }
+
+    // Prefer native video container fullscreen (preserves captions & chapter controls)
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (el?.requestFullscreen) {
-        await el.requestFullscreen();
-      } else if (video?.webkitEnterFullscreen) {
-        video.webkitEnterFullscreen();
+      if (stageEl?.requestFullscreen) {
+        await stageEl.requestFullscreen();
+        return;
+      }
+      if (stageEl?.webkitRequestFullscreen) {
+        await stageEl.webkitRequestFullscreen();
+        return;
       }
     } catch {
-      if (video?.webkitEnterFullscreen) {
+      // Fall through to iOS native video fullscreen or viewport fullscreen fallback
+    }
+
+    // iOS Safari native fullscreen player
+    if (video?.webkitEnterFullscreen) {
+      try {
         video.webkitEnterFullscreen();
+        return;
+      } catch {
+        // Fall through to viewport fullscreen
       }
     }
+
+    // Guaranteed edge-to-edge viewport fullscreen fallback (works in restricted iframes too)
+    setIsExpandedFullscreen(true);
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -221,19 +290,21 @@ export function VideoTutorialPlayer({
 
   return (
     <section id="tutorial" aria-label="Interactive Mealtime Video Tutorial" className="scroll-mt-16 sm:scroll-mt-20">
-      <div
-        ref={playerShellRef}
-        className={`grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch ${
-          isFullscreen ? 'bg-[#F8F9FA] p-4 sm:p-6 overflow-y-auto' : ''
-        }`}
-      >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
         {/* LEFT / PRIMARY ZONE: Single Embedded MP4 Video + Ergonomic Controls */}
         <div className="lg:col-span-8 flex flex-col">
           <div className="flex flex-col">
             <div
+              ref={videoStageRef}
               onTouchStart={hasStarted ? handleTouchStart : undefined}
               onTouchEnd={hasStarted ? handleTouchEnd : undefined}
-              className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#FFF9EC] shadow-md border border-zinc-200 select-none"
+              className={
+                isExpandedFullscreen
+                  ? 'fixed inset-0 z-50 bg-black flex flex-col items-center justify-center select-none'
+                  : isNativeFullscreen
+                    ? 'relative w-full h-full bg-black flex flex-col items-center justify-center select-none'
+                    : 'relative w-full aspect-video rounded-2xl overflow-hidden bg-[#FFF9EC] shadow-md border border-zinc-200 select-none'
+              }
             >
               {/* Single Embedded H.264/AAC MP4 Video (100% locked audio + animation!) */}
               <video
@@ -255,16 +326,43 @@ export function VideoTutorialPlayer({
                 }}
                 onPause={() => setIsPlaying(false)}
                 onEnded={() => setIsPlaying(false)}
-                className="w-full h-full object-cover block"
+                className={
+                  isFullscreen
+                    ? 'w-full h-full object-contain block'
+                    : 'w-full h-full object-cover block'
+                }
               />
 
-              {/* Desktop/Tablet Overlay Subtitles */}
+              {/* Quick Corner Fullscreen / Exit Fullscreen Button on Video Stage */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleFullscreen();
+                }}
+                aria-label={isFullscreen ? 'Exit fullscreen video' : 'Watch video fullscreen'}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen video'}
+                className="absolute top-3 right-3 z-30 min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-zinc-950/68 hover:bg-zinc-950/88 active:scale-95 text-white backdrop-blur-xs border border-white/20 flex items-center justify-center gap-1.5 text-xs font-semibold shadow-md transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Exit Fullscreen</span>
+                  </>
+                ) : (
+                  <Maximize2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              {/* Overlay Subtitles (Desktop/Tablet normally, and ALL viewports when Fullscreen) */}
               {showCaptions && hasStarted && (
                 <div
                   aria-live="polite"
-                  className="hidden sm:flex absolute bottom-3 left-4 right-4 z-10 justify-center pointer-events-none"
+                  className={`${
+                    isFullscreen ? 'flex bottom-20 sm:bottom-22' : 'hidden sm:flex bottom-3'
+                  } absolute left-4 right-4 z-20 justify-center pointer-events-none`}
                 >
-                  <p className="max-w-2xl text-center bg-zinc-950/86 backdrop-blur-sm text-white text-sm md:text-[15px] leading-snug font-medium px-4 py-2 rounded-xl border border-white/15 shadow-lg">
+                  <p className="max-w-2xl text-center bg-zinc-950/86 backdrop-blur-sm text-white text-xs sm:text-sm md:text-[15px] leading-snug font-medium px-4 py-2 rounded-xl border border-white/15 shadow-lg">
                     {activeCaption}
                   </p>
                 </div>
@@ -292,6 +390,129 @@ export function VideoTutorialPlayer({
                 </button>
               )}
 
+              {/* Fullscreen Bottom Control Dock */}
+              {isFullscreen && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-0 left-0 right-0 z-30 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pt-6 pb-4 pb-safe"
+                >
+                  <div className="max-w-4xl mx-auto flex flex-col gap-2">
+                    {/* Chapter Scrubber */}
+                    <div className="flex items-center gap-1.5">
+                      {TUTORIAL_CHAPTERS.map((chap, idx) => {
+                        const timing = VIDEO_CHAPTER_TIMINGS[idx];
+                        const widthPct = (timing.duration / totalDuration) * 100;
+                        const fillPct =
+                          idx < activeIndex
+                            ? 100
+                            : idx > activeIndex
+                              ? 0
+                              : Math.min(100, Math.max(0, chapterProgress * 100));
+                        return (
+                          <button
+                            key={chap.id}
+                            type="button"
+                            onClick={() => jumpToChapter(idx, true)}
+                            aria-label={`Jump to step ${chap.index}: ${chap.title}`}
+                            style={{ width: `${widthPct}%` }}
+                            className="h-5 flex items-center cursor-pointer"
+                          >
+                            <span className="w-full h-1.5 rounded-full bg-white/30 overflow-hidden block">
+                              <span
+                                className="block h-full bg-red-500 rounded-full origin-left"
+                                style={{ transform: `scaleX(${fillPct / 100})` }}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Controls Row */}
+                    <div className="flex items-center justify-between gap-2 text-white">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleTogglePlay}
+                          aria-label={isPlaying ? 'Pause' : 'Play'}
+                          className="min-h-[40px] px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {isPlaying ? (
+                            <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
+                          ) : (
+                            <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                          )}
+                          <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => jumpToChapter(Math.max(0, activeIndex - 1), isPlaying)}
+                          disabled={activeIndex === 0 && chapterElapsed < 0.5}
+                          aria-label="Previous step"
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-white/12 hover:bg-white/22 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                        >
+                          <SkipBack className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => jumpToChapter(Math.min(TUTORIAL_CHAPTERS.length - 1, activeIndex + 1), isPlaying)}
+                          disabled={activeIndex === TUTORIAL_CHAPTERS.length - 1}
+                          aria-label="Next step"
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-white/12 hover:bg-white/22 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                        >
+                          <SkipForward className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <span className="hidden sm:inline font-mono text-xs text-white/80 ml-1 tabular-nums">
+                          {formatTime(currentTime)} / {formatTime(totalDuration)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsMuted((m) => !m)}
+                          aria-label={isMuted ? 'Unmute' : 'Mute'}
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-white/12 hover:bg-white/22 flex items-center justify-center cursor-pointer"
+                        >
+                          {!isMuted ? (
+                            <Volume2 className="w-4 h-4" aria-hidden="true" />
+                          ) : (
+                            <VolumeX className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowCaptions((c) => !c)}
+                          aria-label="Toggle captions"
+                          className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                            showCaptions ? 'bg-white text-zinc-900' : 'bg-white/12 text-white hover:bg-white/22'
+                          }`}
+                        >
+                          <Subtitles className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>CC</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCycleSpeed}
+                          aria-label={`Playback speed ${playbackRate}x`}
+                          className="min-h-[40px] px-2.5 rounded-xl bg-white/12 hover:bg-white/22 text-xs font-mono font-semibold tabular-nums cursor-pointer"
+                        >
+                          {playbackRate}×
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleFullscreen}
+                          aria-label="Exit fullscreen"
+                          className="min-h-[40px] min-w-[40px] rounded-xl bg-white/18 hover:bg-white/28 flex items-center justify-center cursor-pointer"
+                        >
+                          <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Opening Play Slate (before first Play) */}
               {!hasStarted && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-zinc-950/48 backdrop-blur-[1.5px] p-4 text-center">
@@ -302,14 +523,16 @@ export function VideoTutorialPlayer({
                     All 6 steps with embedded voiceover &amp; sound effects in one smooth video.
                   </p>
 
-                  <button
-                    type="button"
-                    onClick={handleTogglePlay}
-                    className="mt-3 sm:mt-5 inline-flex items-center gap-2.5 min-h-[46px] sm:min-h-[50px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-red-600 hover:bg-red-500 active:scale-[0.98] text-white font-display font-bold text-sm sm:text-base shadow-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                  >
-                    <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" aria-hidden="true" />
-                    <span>Play Animated Guide</span>
-                  </button>
+                  <div className="mt-3 sm:mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleTogglePlay}
+                      className="inline-flex items-center gap-2.5 min-h-[46px] sm:min-h-[50px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-red-600 hover:bg-red-500 active:scale-[0.98] text-white font-display font-bold text-sm sm:text-base shadow-xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                      <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" aria-hidden="true" />
+                      <span>Play Animated Guide</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -436,12 +659,12 @@ export function VideoTutorialPlayer({
               </div>
 
               {/* Row 2 (Mobile) / Right (Desktop): Sound, Captions, Speed, Save MP4, Fullscreen */}
-              <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              <div className="grid grid-cols-5 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setIsMuted((m) => !m)}
                   aria-pressed={!isMuted}
-                  className={`min-h-[44px] px-2 sm:px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     !isMuted
                       ? 'bg-zinc-900 text-white border-zinc-900'
                       : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'
@@ -452,7 +675,6 @@ export function VideoTutorialPlayer({
                   ) : (
                     <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  <span className="sm:hidden">{!isMuted ? 'Sound' : 'Muted'}</span>
                   <span className="hidden sm:inline">{!isMuted ? 'Sound On' : 'Muted'}</span>
                 </button>
 
@@ -461,7 +683,7 @@ export function VideoTutorialPlayer({
                   onClick={() => setShowCaptions((c) => !c)}
                   aria-pressed={showCaptions}
                   aria-label="Toggle captions"
-                  className={`min-h-[44px] px-2 sm:px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     showCaptions
                       ? 'bg-zinc-100 text-zinc-900 border-zinc-300'
                       : 'bg-white text-zinc-500 border-zinc-200 hover:bg-zinc-50'
@@ -475,7 +697,7 @@ export function VideoTutorialPlayer({
                   type="button"
                   onClick={handleCycleSpeed}
                   aria-label={`Playback speed ${playbackRate}x`}
-                  className="min-h-[44px] px-2 sm:px-3 py-2 rounded-xl text-xs font-mono font-medium bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-50 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl text-xs font-mono font-medium bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-50 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {playbackRate}×
                 </button>
@@ -484,7 +706,7 @@ export function VideoTutorialPlayer({
                   href={EMBEDDED_VIDEO_SRC}
                   download="Yuki-and-Jake-Feeding-Guide.mp4"
                   aria-label="Save MP4 video file"
-                  className="min-h-[44px] px-2 sm:px-3 py-2 rounded-xl text-xs font-medium bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-50 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl text-xs font-medium bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-50 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>MP4</span>
@@ -493,13 +715,19 @@ export function VideoTutorialPlayer({
                 <button
                   type="button"
                   onClick={handleToggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  className="hidden sm:flex min-h-[44px] min-w-[44px] rounded-xl border border-zinc-200 hover:bg-zinc-50 text-zinc-700 items-center justify-center transition-colors cursor-pointer"
+                  aria-label={isFullscreen ? 'Exit fullscreen video' : 'Watch video fullscreen'}
+                  className="min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl text-xs font-medium border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isFullscreen ? (
-                    <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                    <>
+                      <Minimize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="hidden sm:inline">Exit</span>
+                    </>
                   ) : (
-                    <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                    <>
+                      <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="hidden sm:inline">Fullscreen</span>
+                    </>
                   )}
                 </button>
               </div>
