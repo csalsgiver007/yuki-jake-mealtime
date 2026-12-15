@@ -1,0 +1,21 @@
+# Security headers for all routes
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Revalidate HTML entry so updates go live immediately
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Long-lived immutable edge caching for static assets, photos, and hashed bundles
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Ensure optimal byte-range streaming & caching for the embedded MP4 video
+/assets/yuki-jake-feeding-guide.mp4
+  Content-Type: video/mp4
+  Accept-Ranges: bytes
+  Cache-Control: public, max-age=31536000, immutable
